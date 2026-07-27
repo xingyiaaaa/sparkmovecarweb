@@ -206,7 +206,8 @@ class RealRosApi implements RosApi {
     // 🔍 [DIAG-STEP3] WebSocket 真实状态诊断
     const ws: WebSocket | undefined = (this.ros as any).socket
     const wsReady = ws?.readyState ?? -1
-    const wsLabel = { 0: 'CONNECTING', 1: 'OPEN', 2: 'CLOSING', 3: 'CLOSED' }[wsReady] ?? 'UNKNOWN'
+    const wsStateLabels = ['CONNECTING', 'OPEN', 'CLOSING', 'CLOSED']
+    const wsLabel = wsReady >= 0 && wsReady < wsStateLabels.length ? wsStateLabels[wsReady] : 'UNKNOWN'
     console.log(
       `%c[ROS-DIAG] publishTopic → ${topicName}`,
       'color: #ff9800; font-weight: bold',

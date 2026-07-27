@@ -56,6 +56,51 @@ SparkMoveCarWeb/
 
 ---
 
+## 组件架构
+
+### 核心组件拆分
+
+| 原组件 | 拆分后 | 职责 |
+|-------|--------|------|
+| RightPanel | MappingPanel | 地图映射/航点管理面板 |
+| RightPanel | MapEditPanel | 地图编辑面板 |
+| RightPanel | NavigationPanel | 导航/航线规划面板 |
+| RightPanel | LogPanel | 日志显示面板 |
+| RightPanel | SettingsPanel | 系统设置面板 |
+| RightPanel | TeleopPanel | 遥控操作面板 |
+| RightPanel | CameraPanel | 视频流监控面板 |
+| MapCanvas | useMapRenderer (composable) | 渲染管线管理 |
+| MapCanvas | useMapInteraction (composable) | 地图交互事件 |
+| MapCanvas | useMapOverlay (composable) | 覆盖物渲染 |
+
+### 目录结构
+
+```text
+src/components/
+├── panels/            # 右侧面板拆分子组件
+│   ├── MappingPanel.vue
+│   ├── MapEditPanel.vue
+│   ├── NavigationPanel.vue
+│   ├── LogPanel.vue
+│   ├── SettingsPanel.vue
+│   ├── TeleopPanel.vue
+│   └── CameraPanel.vue
+├── composables/        # 组合式API模块
+│   ├── useMapRenderer.js
+│   ├── useMapInteraction.js
+│   └── useMapOverlay.js
+└── ... (其他组件)
+```
+
+### 拆分原则
+
+- 单个组件不超过 500 行
+- 单一职责：每个组件只负责一个功能区域
+- 通过 props/emits 通信，不跨组件直接修改状态
+- composable 模块聚焦于逻辑复用，不包含模板
+
+---
+
 ## 环境部署与准备 (Prerequisites)
 
 | 环境 | 版本要求 | 说明 |

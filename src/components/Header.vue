@@ -8,33 +8,13 @@
         </span>
       </div>
 
-      <div class="robot-info">
-        <span class="info-item">
-          <el-icon><Monitor /></el-icon>
-          <span class="info-text">电池 {{ robotStore.status.battery }}%</span>
-        </span>
-        <span class="info-item">
-          <el-icon><Lightning /></el-icon>
-          <span class="info-text">{{ robotStore.status.voltage }}V</span>
-        </span>
-        <span class="info-item">
-          <el-icon><Odometer /></el-icon>
-          <span class="info-text">{{ robotStore.status.speed.toFixed(1) }}m/s</span>
-        </span>
-        <span class="info-item latency" :class="latencyClass">
-          <el-icon><Timer /></el-icon>
-          <span class="info-text">
-            {{ robotStore.status.latency >= 0 ? robotStore.status.latency + 'ms' : '超时' }}
-          </span>
-        </span>
-        <span class="info-item nav" :class="navClass">
-          <el-icon><Position /></el-icon>
-          <span class="info-text">{{ navLabel }}</span>
-        </span>
-        <span class="info-item mode" :class="modeClass">
-          {{ robotStore.status.mode }}
-        </span>
-      </div>
+      <HeaderRobotInfo
+        :robot-status="robotStore.status"
+        :nav-label="navLabel"
+        :nav-class="navClass"
+        :mode-class="modeClass"
+        :latency-class="latencyClass"
+      />
     </div>
 
     <div class="header-right">
@@ -145,12 +125,13 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { computed } from 'vue'
-import { Monitor, Lightning, Odometer, Timer, Position, Sunny, Moon, VideoPlay, Loading } from '@element-plus/icons-vue'
+import { Sunny, Moon, VideoPlay, Loading } from '@element-plus/icons-vue'
 import { ElMessageBox } from 'element-plus'
 import { useRobotStore } from '@/stores/robot'
 import { useNavigationStore } from '@/stores/navigation'
 import { useTheme } from '@/composables/useTheme'
 import { useFollowMode } from '@/composables/useFollowMode'
+import HeaderRobotInfo from '@/components/header/HeaderRobotInfo.vue'
 
 const robotStore = useRobotStore()
 const navStore = useNavigationStore()
@@ -337,94 +318,6 @@ html.light .logo-text .logo-text-main {
   flex-shrink: 0;
 }
 
-// 工业级半圆角胶囊：电池/电压/速度
-.robot-info {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 14px;
-  background: var(--bg-card-2);
-  border: 1px solid var(--border-color);
-  border-radius: 12px;
-}
-
-.info-item {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  padding: 2px 10px;
-  border-radius: 8px;
-  font-size: 13px;
-  font-weight: 500;
-  color: $text-secondary;
-
-  .el-icon {
-    font-size: 15px;
-    color: $theme-primary;
-  }
-}
-
-.info-text {
-  color: $text-secondary;
-}
-
-.mode {
-  margin-left: 4px;
-  padding: 3px 12px;
-  border-radius: 10px;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.5px;
-  border: 1px solid transparent;
-}
-
-.mode-auto {
-  background: rgba($accent-green, 0.1);
-  color: $accent-green;
-  border-color: rgba($accent-green, 0.4);
-}
-
-.mode-manual {
-  background: rgba($accent-yellow, 0.15);
-  color: $accent-yellow;
-  border-color: rgba($accent-yellow, 0.4);
-}
-
-// 网络延时指示
-.latency {
-  .el-icon { color: $accent-green; }
-  &.latency-good .el-icon { color: $accent-green; }
-  &.latency-warn {
-    .el-icon { color: $accent-yellow; }
-    .info-text { color: $accent-yellow; }
-  }
-  &.latency-bad {
-    .el-icon { color: #e06c75; }
-    .info-text { color: #e06c75; }
-  }
-  &.latency-timeout {
-    .el-icon { color: #e06c75; }
-    .info-text { color: #e06c75; }
-  }
-}
-
-// 巡检状态指示
-.nav {
-  .el-icon { color: $theme-primary; }
-  &.nav-navigating {
-    .el-icon { color: $accent-green; }
-    .info-text { color: $accent-green; }
-  }
-  &.nav-paused {
-    .el-icon { color: $accent-yellow; }
-    .info-text { color: $accent-yellow; }
-  }
-  &.nav-error {
-    .el-icon { color: #e06c75; }
-    .info-text { color: #e06c75; }
-  }
-  &.nav-idle .info-text { color: $text-muted; }
-}
 
 // 一键跟随按钮（与顶部栏统一扁平风格）
 .follow-btn {
