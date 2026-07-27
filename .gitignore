@@ -50,3 +50,12 @@ __pycache__/
 *$py.class
 .venv/
 venv/
+
+# Temporary files
+temp_*
+*.xlsx
+*.log
+
+# Temp docs (specific files)
+智能巡检平台控制系统_PRD.md
+任务分类分组排序分发.xlsx
