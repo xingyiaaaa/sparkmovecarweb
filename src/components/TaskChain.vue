@@ -7,9 +7,25 @@
 </template>
 
 <script setup lang="ts">
-import TaskToolbox from '@/components/taskchain/TaskToolbox.vue'
-import TaskCanvas from '@/components/taskchain/TaskCanvas.vue'
-import TaskConsole from '@/components/taskchain/TaskConsole.vue'
+import { defineAsyncComponent, h } from 'vue'
+
+const TaskToolbox = defineAsyncComponent({
+  loader: () => import('@/components/taskchain/TaskToolbox.vue'),
+  delay: 100,
+})
+const TaskCanvas = defineAsyncComponent({
+  loader: () => import('@/components/taskchain/TaskCanvas.vue'),
+  loadingComponent: {
+    render() {
+      return h('div', { style: 'flex:1;display:flex;align-items:center;justify-content:center;color:#999;' }, '加载任务画布...')
+    },
+  },
+  delay: 200,
+})
+const TaskConsole = defineAsyncComponent({
+  loader: () => import('@/components/taskchain/TaskConsole.vue'),
+  delay: 100,
+})
 </script>
 
 <style lang="scss" scoped>

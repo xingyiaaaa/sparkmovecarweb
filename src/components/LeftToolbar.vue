@@ -82,6 +82,7 @@
 
 <script setup lang="ts">
 import { markRaw, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import {
   MapLocation,
   Edit,
@@ -97,6 +98,7 @@ import { useMapStore } from '@/stores/map'
 import type { ActiveTool } from '@/types'
 
 const mapStore = useMapStore()
+const router = useRouter()
 const dataExpanded = ref(false)
 
 // 手风琴互斥：同一时刻仅允许“地图”或“建图”其中一个二级菜单展开，
@@ -112,6 +114,9 @@ function toggleMapExpand() {
 function selectMapTab(tab: 'edit' | 'info' | 'connection') {
   openedMenuKey.value = 'map'
   mapStore.setMapTab(tab)
+  if (router.currentRoute.value.path !== '/map') {
+    router.push('/map')
+  }
 }
 
 function toggleMappingExpand() {
@@ -122,13 +127,25 @@ function toggleMappingExpand() {
 function selectMappingTab(tab: 'settings' | 'manage' | 'control') {
   openedMenuKey.value = 'mapping'
   mapStore.setMappingTab(tab)
+  if (router.currentRoute.value.path !== '/mapping') {
+    router.push('/mapping')
+  }
+}
+
+const toolRouteMap: Record<ActiveTool, string> = {
+  map: '/map',
+  mapping: '/mapping',
+  navigation: '/navigation',
+  taskchain: '/taskchain',
+  log: '/log',
+  settings: '/settings',
 }
 
 function handleToolClick(toolId: ActiveTool) {
   // 点击无二级菜单的常规一级项：互斥收起所有已展开的子菜单
   openedMenuKey.value = ''
-  mapStore.activeTool = toolId
   mapStore.setDrawMode('none')
+  router.push(toolRouteMap[toolId])
 }
 
 function toggleDataPanel() {

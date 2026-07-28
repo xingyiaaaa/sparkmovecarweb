@@ -4,6 +4,7 @@ import { ElMessage } from 'element-plus'
 import type { Waypoint, Path, NavigationStatus, InspectionStatus, WaypointEditState, SavedRoute } from '@/types'
 import { rosApi } from '@/api/ros'
 import { yawToQuaternion, quaternionToYaw } from '@/utils/coordinateConverter'
+import { sanitizeLogText } from '@/utils/sanitize'
 import * as ROSLIB from 'roslib'
 
 export const useNavigationStore = defineStore('navigation', () => {
@@ -68,7 +69,8 @@ export const useNavigationStore = defineStore('navigation', () => {
 
   function addLog(text: string) {
     const time = new Date().toLocaleTimeString()
-    consoleLogs.value.unshift(`[${time}] ${text}`)
+    const safeText = sanitizeLogText(text)
+    consoleLogs.value.unshift(`[${time}] ${safeText}`)
     if (consoleLogs.value.length > 200) consoleLogs.value.splice(200)
   }
 
@@ -266,18 +268,10 @@ export const useNavigationStore = defineStore('navigation', () => {
     await new Promise(resolve => setTimeout(resolve, 400))
     console.log('[DEBUG] 2. 缓存同步结束，正式下发 "start" 启动指令')
 
-    if (!inspectionCmdTopic) {
-      inspectionCmdTopic = new ROSLIB.Topic({
-        ros: (rosApi as any).ros,
-        name: '/inspection_cmd',
-        messageType: 'std_msgs/msg/String'
-      })
-    }
-
     const cmdPayload = JSON.stringify({ cmd: 'start' })
 
     try {
-      inspectionCmdTopic.publish({ data: cmdPayload })
+      rosApi.publishTopic('/inspection_cmd', 'std_msgs/msg/String', { data: cmdPayload })
       setInspectionStatus('RUNNING')
       updateInspectionUI()
       addLog('▶️ 已发送"开始巡检"命令')
@@ -293,19 +287,11 @@ export const useNavigationStore = defineStore('navigation', () => {
   function onPauseInspection() {
     console.log('[DEBUG] ====== 暂停巡检 ======')
 
-    if (!inspectionCmdTopic) {
-      inspectionCmdTopic = new ROSLIB.Topic({
-        ros: (rosApi as any).ros,
-        name: '/inspection_cmd',
-        messageType: 'std_msgs/msg/String'
-      })
-    }
-
     const cmdPayload = JSON.stringify({ cmd: 'pause' })
     console.log('[DEBUG] 发送 pause 到 /inspection_cmd:', cmdPayload)
 
     try {
-      inspectionCmdTopic.publish({ data: cmdPayload })
+      rosApi.publishTopic('/inspection_cmd', 'std_msgs/msg/String', { data: cmdPayload })
       setInspectionStatus('PAUSED')
       updateInspectionUI()
       addLog('⏸️ 已发送"暂停巡检"命令')
@@ -321,19 +307,11 @@ export const useNavigationStore = defineStore('navigation', () => {
   function onStopInspection() {
     console.log('[DEBUG] ====== 终止巡检 ======')
 
-    if (!inspectionCmdTopic) {
-      inspectionCmdTopic = new ROSLIB.Topic({
-        ros: (rosApi as any).ros,
-        name: '/inspection_cmd',
-        messageType: 'std_msgs/msg/String'
-      })
-    }
-
     const cmdPayload = JSON.stringify({ cmd: 'stop' })
     console.log('[DEBUG] 发送 stop 到 /inspection_cmd:', cmdPayload)
 
     try {
-      inspectionCmdTopic.publish({ data: cmdPayload })
+      rosApi.publishTopic('/inspection_cmd', 'std_msgs/msg/String', { data: cmdPayload })
       resetInspection()
       addLog('⏹️ 已发送"终止巡检"命令')
       console.log('[DEBUG] ✅ 终止指令已送达 /inspection_cmd')
@@ -347,20 +325,13 @@ export const useNavigationStore = defineStore('navigation', () => {
 
   // ===== ROS Topic Publishing =====
   function publishWaypointPath() {
-    const ros = (rosApi as any).ros
-    if (!ros || !ros.isConnected) {
+    if (!rosApi.getConnectionStatus()) {
       addLog('系统提示: 未连接，无法下发航点路径')
       return
     }
 
     console.log('[DEBUG] 准备下发航点路径, waypointList:', JSON.stringify(waypointList.value, null, 2))
-    console.log('[DEBUG] 当前连接状态:', ros.isConnected)
-
-    waypointPathTopic = new ROSLIB.Topic({
-      ros: ros,
-      name: '/waypoint_user_path',
-      messageType: 'geometry_msgs/msg/PoseArray'
-    })
+    console.log('[DEBUG] 当前连接状态: connected')
 
     const poses = waypointList.value.map(wp => ({
       position: { x: wp.x, y: wp.y, z: 0.0 },
@@ -375,7 +346,7 @@ export const useNavigationStore = defineStore('navigation', () => {
         },
         poses: poses
       }
-      waypointPathTopic.publish(msg)
+      rosApi.publishTopic('/waypoint_user_path', 'geometry_msgs/msg/PoseArray', msg)
       addLog(`📤 已下发 ${waypointList.value.length} 个航点到 /waypoint_user_path`)
       console.log('[DEBUG] PoseArray 发布成功, 消息内容:', JSON.stringify(msg))
     } catch (err: any) {
@@ -388,23 +359,14 @@ export const useNavigationStore = defineStore('navigation', () => {
   // ===== Inspection Status Subscription =====
   function subscribeInspectionStatus() {
     try {
-      const ros = (rosApi as any).ros
-      if (!ros || !ros.isConnected) {
+      if (!rosApi.getConnectionStatus()) {
         console.log('[DEBUG] subscribeInspectionStatus: ROS 未连接，跳过')
         return
       }
 
-      if (inspectionStatusTopic) {
-        inspectionStatusTopic.unsubscribe()
-      }
+      rosApi.unsubscribeTopic('/inspection_status')
 
-      inspectionStatusTopic = new ROSLIB.Topic({
-        ros: ros,
-        name: '/inspection_status',
-        messageType: 'std_msgs/msg/String'
-      })
-
-      inspectionStatusTopic.subscribe((msg: any) => {
+      rosApi.subscribeTopic('/inspection_status', 'std_msgs/msg/String', (msg: any) => {
         if (!msg || !msg.data) return
         console.log('[DEBUG] [navigation.ts] /inspection_status 收到:', msg.data)
         try {

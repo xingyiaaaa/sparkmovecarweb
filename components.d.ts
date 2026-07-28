@@ -11,6 +11,7 @@ export {}
 /* prettier-ignore */
 declare module 'vue' {
   export interface GlobalComponents {
+    AppHeader: typeof import('./src/components/AppHeader.vue')['default']
     BottomBar: typeof import('./src/components/BottomBar.vue')['default']
     CameraPanel: typeof import('./src/components/panels/CameraPanel.vue')['default']
     CameraStream: typeof import('./src/components/follow/CameraStream.vue')['default']
@@ -33,7 +34,6 @@ declare module 'vue' {
     ElTimePicker: typeof import('element-plus/es')['ElTimePicker']
     FollowActionBar: typeof import('./src/components/follow/FollowActionBar.vue')['default']
     FollowCameraPopup: typeof import('./src/components/FollowCameraPopup.vue')['default']
-    Header: typeof import('./src/components/Header.vue')['default']
     HeaderRobotInfo: typeof import('./src/components/header/HeaderRobotInfo.vue')['default']
     InspectionTaskSection: typeof import('./src/components/navigation-panel/InspectionTaskSection.vue')['default']
     LeftToolbar: typeof import('./src/components/LeftToolbar.vue')['default']

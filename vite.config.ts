@@ -30,6 +30,22 @@ export default defineConfig({
       },
     },
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules')) {
+            if (id.includes('vue')) return 'vendor_vue'
+            if (id.includes('pinia')) return 'vendor_pinia'
+            if (id.includes('element-plus')) return 'vendor_elementplus'
+            if (id.includes('roslib')) return 'vendor_roslib'
+            if (id.includes('three')) return 'vendor_three'
+            return 'vendor'
+          }
+        },
+      },
+    },
+  },
   css: {
     preprocessorOptions: {
       scss: {

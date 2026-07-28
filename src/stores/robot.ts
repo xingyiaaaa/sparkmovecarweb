@@ -6,18 +6,80 @@ import { rosApi } from '@/api/ros'
 import { ElMessage } from 'element-plus'
 import { useMapStore } from '@/stores/map'
 import { useNavigationStore } from '@/stores/navigation'
+import { sanitizeRosoutMessage, sanitizeLogText } from '@/utils/sanitize'
 import * as ROSLIB from 'roslib'
 
 export const useRobotStore = defineStore('robot', () => {
   const status = ref<RobotStatus>({ ...mockRobotStatus, connected: false })
-  const ip = ref('192.168.1.100')
+  const ip = ref('localhost')
   const port = ref('9090')
   const connecting = ref(false)
   const safetyStopped = ref(false)
   const cruiseEnabled = ref(false)
+  const autoReconnect = ref(true)
+  const reconnectAttempts = ref(0)
+  const maxReconnectAttempts = 10
+  const baseReconnectDelay = 1000
+  const maxReconnectDelay = 30000
   let latencyTimer: ReturnType<typeof setInterval> | null = null
+  let reconnectTimer: ReturnType<typeof setTimeout> | null = null
+  let intentionalDisconnect = false
+
+  function calculateReconnectDelay(attempt: number): number {
+    const delay = Math.min(baseReconnectDelay * Math.pow(2, attempt), maxReconnectDelay)
+    const jitter = Math.floor(Math.random() * 1000)
+    return delay + jitter
+  }
+
+  function stopAutoReconnect(): void {
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer)
+      reconnectTimer = null
+    }
+    reconnectAttempts.value = 0
+  }
+
+  function resetAutoReconnectState(): void {
+    stopAutoReconnect()
+    reconnectAttempts.value = 0
+    intentionalDisconnect = false
+  }
+
+  function startAutoReconnect(): void {
+    if (!autoReconnect.value) {
+      console.log('[AutoReconnect] 自动重连已禁用')
+      return
+    }
+    if (intentionalDisconnect) {
+      console.log('[AutoReconnect] 用户主动断开，跳过自动重连')
+      return
+    }
+    if (maxReconnectAttempts > 0 && reconnectAttempts.value >= maxReconnectAttempts) {
+      console.warn(`[AutoReconnect] 已达到最大重连次数 ${maxReconnectAttempts}，停止自动重连`)
+      ElMessage.error('自动重连已达最大次数，请手动重连')
+      return
+    }
+
+    const delay = calculateReconnectDelay(reconnectAttempts.value)
+    reconnectAttempts.value++
+    console.log(`[AutoReconnect] 将在 ${delay}ms 后进行第 ${reconnectAttempts.value} 次重连尝试...`)
+    ElMessage.warning({
+      message: `连接已断开，${Math.round(delay / 1000)}s 后自动重连 (${reconnectAttempts.value}/${maxReconnectAttempts || '∞'})`,
+      duration: 3000
+    })
+
+    reconnectTimer = setTimeout(() => {
+      if (!autoReconnect.value || intentionalDisconnect) {
+        stopAutoReconnect()
+        return
+      }
+      console.log(`[AutoReconnect] 执行第 ${reconnectAttempts.value} 次自动重连...`)
+      connect()
+    }, delay)
+  }
 
   function connect() {
+    intentionalDisconnect = false
     console.log(`[ROS-DIAG] robot.connect() 调用 → ip=${ip.value}, port=${port.value}`)
     console.log(`[ROS-DIAG] 即将连接 ws://${ip.value}:${port.value}`)
     connecting.value = true
@@ -40,6 +102,9 @@ export const useRobotStore = defineStore('robot', () => {
       setTimeout(() => {
         refreshTopics()
       }, 500)
+
+      resetAutoReconnectState()
+      console.log('[AutoReconnect] 连接成功，已重置自动重连状态')
     })
 
     rosApi.onError((error) => {
@@ -60,14 +125,22 @@ export const useRobotStore = defineStore('robot', () => {
         })
       }
       resetAllStores()
+
+      if (!intentionalDisconnect) {
+        startAutoReconnect()
+      } else {
+        intentionalDisconnect = false
+      }
     })
 
     rosApi.connectRobot(ip.value, port.value)
   }
 
   function disconnect() {
+    intentionalDisconnect = true
     status.value.connected = false
     stopLatencyPing()
+    stopAutoReconnect()
     rosApi.disconnectRobot()
     resetAllStores()
     ElMessage.info({
@@ -201,13 +274,13 @@ export const useRobotStore = defineStore('robot', () => {
       const status = payload.status
       const detail = payload.detail || payload.message || ''
       if (status === 'done' || status === 'success' || status === 'completed') {
-        navStore.addLog(`✅ 栅格地图保存完成 ${detail}`)
+        navStore.addLog(`✅ 栅格地图保存完成 ${sanitizeLogText(detail)}`)
         ElMessage.success('2D 栅格地图已保存: ' + (payload.map_path || detail || ''))
       } else if (status === 'failed' || status === 'error') {
-        navStore.addLog(`❌ 栅格地图保存失败 ${detail}`)
+        navStore.addLog(`❌ 栅格地图保存失败 ${sanitizeLogText(detail)}`)
         ElMessage.error('栅格地图保存失败: ' + detail)
       } else {
-        navStore.addLog(`⏳ 建图进度: ${status} ${detail}`)
+        navStore.addLog(`⏳ 建图进度: ${sanitizeLogText(status)} ${sanitizeLogText(detail)}`)
       }
     }))
 
@@ -241,7 +314,7 @@ export const useRobotStore = defineStore('robot', () => {
       if (!message || !message.msg) return
       const navStore = useNavigationStore()
       const levelLabel = ['DEBUG', 'INFO', 'WARN', 'ERROR', 'FATAL'][message.level] || 'UNKNOWN'
-      navStore.addLog(`[${levelLabel}] [${message.name || ''}] ${message.msg}`)
+      navStore.addLog(sanitizeRosoutMessage(message.name, message.msg, levelLabel))
     }))
   }
 
@@ -254,37 +327,21 @@ export const useRobotStore = defineStore('robot', () => {
   // 每 2 秒调用一次，记录发出/返回时刻，差值即为网络往返延时（ms）。
   function startLatencyPing() {
     if (latencyTimer) return
-    const ros = (rosApi as any).ros
-    if (!ros || !ros.isConnected) return
-
-    let getTimeService: any = null
-    try {
-      getTimeService = new ROSLIB.Service({
-        ros,
-        name: '/rosapi/get_time',
-        serviceType: 'rosapi/GetTime'
-      })
-    } catch (_) {
-      console.error('[latencyPing] 构造 /rosapi/get_time 服务失败:', _)
-      return
-    }
+    if (!rosApi.getConnectionStatus()) return
 
     const ping = () => {
-      if (!ros.isConnected) {
+      if (!rosApi.getConnectionStatus()) {
         stopLatencyPing()
         return
       }
       const t0 = performance.now()
-      getTimeService.callService(
-        {},
-        () => {
+      rosApi.callService('/rosapi/get_time', 'rosapi/GetTime', {})
+        .then(() => {
           status.value.latency = Math.round(performance.now() - t0)
-        },
-        () => {
-          // 服务调用失败时不清零，仅标记异常，避免数值抖动
+        })
+        .catch(() => {
           status.value.latency = -1
-        }
-      )
+        })
     }
 
     latencyTimer = setInterval(ping, 2000)
@@ -364,6 +421,11 @@ export const useRobotStore = defineStore('robot', () => {
     connecting, 
     safetyStopped,
     cruiseEnabled,
+    autoReconnect,
+    reconnectAttempts,
+    maxReconnectAttempts,
+    baseReconnectDelay,
+    maxReconnectDelay,
     connect, 
     disconnect,
     sendVelocity,
@@ -371,6 +433,9 @@ export const useRobotStore = defineStore('robot', () => {
     toggleCruise,
     resetStoreData,
     resetAllStores,
+    startAutoReconnect,
+    stopAutoReconnect,
+    resetAutoReconnectState,
     startLatencyPing,
     stopLatencyPing,
   }

@@ -64,11 +64,24 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onBeforeUnmount, type Directive, type CSSProperties } from 'vue'
+import { ref, computed, watch, onBeforeUnmount, defineAsyncComponent, h, type Directive, type CSSProperties } from 'vue'
 import { useFollowMode } from '@/composables/useFollowMode'
 import { useRobotStore } from '@/stores/robot'
-import CameraStream from '@/components/follow/CameraStream.vue'
-import FollowActionBar from '@/components/follow/FollowActionBar.vue'
+
+const CameraStream = defineAsyncComponent({
+  loader: () => import('@/components/follow/CameraStream.vue'),
+  loadingComponent: {
+    render() {
+      return h('div', { style: 'width:100%;height:200px;display:flex;align-items:center;justify-content:center;color:#999;background:#111;' }, '加载视频流...')
+    },
+  },
+  delay: 200,
+  timeout: 20000,
+})
+const FollowActionBar = defineAsyncComponent({
+  loader: () => import('@/components/follow/FollowActionBar.vue'),
+  delay: 120,
+})
 
 const robotStore = useRobotStore()
 const {
@@ -110,7 +123,7 @@ const panelStyle = computed<CSSProperties>(() => {
 
 const streamUrl = computed(() => {
   if (!robotStore.status.connected) return ''
-  const ip = robotStore.ip || '192.168.1.100'
+  const ip = robotStore.ip || 'localhost'
   return `http://${ip}:8080/stream?topic=/camera/image_raw`
 })
 

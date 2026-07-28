@@ -4,6 +4,7 @@ import { ElMessage } from 'element-plus'
 import type { TaskNode, TaskNodeType, TaskChainStatus } from '@/types'
 import { rosApi } from '@/api/ros'
 import { useRobotStore } from '@/stores/robot'
+import { sanitizeLogText } from '@/utils/sanitize'
 
 function defaultParams(type: TaskNodeType): Record<string, any> {
   switch (type) {
@@ -92,7 +93,8 @@ export const useTaskChainStore = defineStore('taskChain', () => {
 
   function addLog(text: string) {
     const time = new Date().toLocaleTimeString('zh-CN', { hour12: false })
-    logs.value.unshift(`[${time}] ${text}`)
+    const safeText = sanitizeLogText(text)
+    logs.value.unshift(`[${time}] ${safeText}`)
     if (logs.value.length > 200) logs.value.splice(200)
   }
 

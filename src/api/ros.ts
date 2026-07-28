@@ -38,6 +38,13 @@ export interface RosApi {
   // 诊断：查询某话题当前在 ROS 侧的订阅者数量。
   // 遥控“发了但不动”时，0 说明没有任何节点（底盘/twist_mux）在监听该话题。
   getNumSubscribers: (topicName: string, callback: (n: number) => void) => void
+  publishInitialPose: (pose: { x: number; y: number; theta: number }) => void
+  subscribe: <T>(topicName: string, messageType: string, callback: (message: T) => void, options?: TopicQosOptions) => void
+  unsubscribe: (topicName: string) => void
+  callService: (serviceName: string, serviceType: string, request: any) => Promise<any>
+  getConnectionStatus: () => boolean
+  getRosInstance: () => ROSLIB.Ros | null
+  disconnect: () => void
 }
 
 // 手动遥控默认话题。绝大多数真实底盘/SparkCar 通过 twist_mux 接入，
@@ -96,6 +103,84 @@ class RealRosApi implements RosApi {
     this.connectionCallbacks = []
     this.errorCallbacks = []
     this.closeCallbacks = []
+  }
+
+  disconnect(): void {
+    this.disconnectRobot()
+  }
+
+  getConnectionStatus(): boolean {
+    return !!this.ros && !!(this.ros as any).isConnected
+  }
+
+  getRosInstance(): ROSLIB.Ros | null {
+    return this.ros
+  }
+
+  callService(serviceName: string, serviceType: string, request: any): Promise<any> {
+    return new Promise((resolve, reject) => {
+      if (!this.ros) {
+        reject(new Error(`ROS not connected: cannot call service ${serviceName}`))
+        return
+      }
+      try {
+        const service = new ROSLIB.Service({
+          ros: this.ros,
+          name: serviceName,
+          serviceType
+        })
+        service.callService(request, (response: any) => {
+          resolve(response)
+        }, (error: any) => {
+          reject(error)
+        })
+      } catch (error) {
+        reject(error)
+      }
+    })
+  }
+
+  publishInitialPose(pose: { x: number; y: number; theta: number }): void {
+    if (!this.ros) {
+      console.error('[ROS] publishInitialPose failed: ROS not connected')
+      return
+    }
+    if (!(this.ros as any).isConnected) {
+      console.error('[ROS] publishInitialPose failed: ROS not connected')
+      return
+    }
+
+    const topic = new ROSLIB.Topic({
+      ros: this.ros,
+      name: '/initialpose',
+      messageType: 'geometry_msgs/msg/PoseWithCovarianceStamped'
+    })
+    const msg = {
+      header: { frame_id: 'map', stamp: { sec: 0, nanosec: 0 } },
+      pose: {
+        pose: {
+          position: { x: pose.x, y: pose.y, z: 0 },
+          orientation: { x: 0, y: 0, z: Math.sin(pose.theta / 2), w: Math.cos(pose.theta / 2) }
+        },
+        covariance: [
+          0.25, 0, 0, 0, 0, 0,
+          0, 0.25, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0.06853891945200942
+        ]
+      }
+    }
+    topic.publish(msg)
+  }
+
+  subscribe<T>(topicName: string, messageType: string, callback: (message: T) => void, options?: TopicQosOptions): void {
+    this.subscribeTopic(topicName, messageType, callback, options)
+  }
+
+  unsubscribe(topicName: string): void {
+    this.unsubscribeTopic(topicName)
   }
 
   startMapping(): void {
@@ -546,6 +631,35 @@ class MockRosApi implements RosApi {
 
   getNumSubscribers(_topicName: string, callback: (n: number) => void): void {
     callback(1)
+  }
+
+  publishInitialPose(pose: { x: number; y: number; theta: number }): void {
+    console.log('[ROS Mock] publishInitialPose:', pose)
+  }
+
+  subscribe<T>(topicName: string, messageType: string, callback: (message: T) => void, _options?: TopicQosOptions): void {
+    console.log('[ROS Mock] Subscribing to:', topicName, messageType)
+  }
+
+  unsubscribe(topicName: string): void {
+    console.log('[ROS Mock] Unsubscribing from:', topicName)
+  }
+
+  callService(_serviceName: string, serviceType: string, _request: any): Promise<any> {
+    console.log('[ROS Mock] callService:', serviceType)
+    return Promise.resolve({})
+  }
+
+  getConnectionStatus(): boolean {
+    return true
+  }
+
+  getRosInstance(): ROSLIB.Ros | null {
+    return null
+  }
+
+  disconnect(): void {
+    this.disconnectRobot()
   }
 }
 

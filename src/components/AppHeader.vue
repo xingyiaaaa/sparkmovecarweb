@@ -94,8 +94,10 @@
             v-model="dialogIp"
             placeholder="localhost"
             size="default"
+            :class="{ 'input-error': !!ipError }"
             @keyup.enter="confirmConnect"
           />
+          <span v-if="ipError" class="field-error">{{ ipError }}</span>
         </div>
         <div class="connect-field">
           <label>端口</label>
@@ -103,8 +105,10 @@
             v-model="dialogPort"
             placeholder="9090"
             size="default"
+            :class="{ 'input-error': !!portError }"
             @keyup.enter="confirmConnect"
           />
+          <span v-if="portError" class="field-error">{{ portError }}</span>
         </div>
       </div>
       <template #footer>
@@ -123,10 +127,9 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
-import { computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { Sunny, Moon, VideoPlay, Loading } from '@element-plus/icons-vue'
-import { ElMessageBox } from 'element-plus'
+import { ElMessageBox, ElMessage } from 'element-plus'
 import { useRobotStore } from '@/stores/robot'
 import { useNavigationStore } from '@/stores/navigation'
 import { useTheme } from '@/composables/useTheme'
@@ -143,24 +146,94 @@ const connectDialogVisible = ref(false)
 const dialogIp = ref('localhost')
 const dialogPort = ref('9090')
 
+// ===== 实时校验状态（可选增强） =====
+const ipError = ref('')
+const portError = ref('')
+
+// ===== 新增：IP / 端口格式校验 =====
+function validateIpAddress(value: string): { valid: boolean; message: string } {
+  const trimmed = (value || '').trim()
+  if (!trimmed) return { valid: false, message: 'IP 地址不能为空' }
+
+  // IPv4 简单校验：a.b.c.d 每段 0-255
+  const ipv4Regex = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/
+  const ipv4Match = trimmed.match(ipv4Regex)
+  if (ipv4Match) {
+    const a = Number(ipv4Match[1])
+    const b = Number(ipv4Match[2])
+    const c = Number(ipv4Match[3])
+    const d = Number(ipv4Match[4])
+    if ([a, b, c, d].every((n) => n >= 0 && n <= 255)) {
+      if (trimmed === '0.0.0.0') return { valid: false, message: 'IP 地址 0.0.0.0 无效，请输入有效的 IPv4 地址' }
+      return { valid: true, message: '' }
+    }
+    return { valid: false, message: 'IPv4 地址各段必须在 0-255 之间' }
+  }
+
+  // IPv6（常见压缩/非压缩形式，简化匹配）
+  const ipv6Regex = /^([0-9a-fA-F]{0,4}:){2,7}[0-9a-fA-F]{0,4}$|^::$/
+  if (ipv6Regex.test(trimmed)) return { valid: true, message: '' }
+
+  // 主机名（宽松）：允许字母数字开头/结尾，可包含中间的 - 和 .，长度 <= 253
+  const hostnameRegex = /^[a-zA-Z0-9]([a-zA-Z0-9\-]*[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9\-]*[a-zA-Z0-9])?)*$/
+  if (hostnameRegex.test(trimmed) && trimmed.length <= 253) {
+    if (/^\d+$/.test(trimmed)) return { valid: false, message: '无效的 IP 地址格式，请输入有效的 IPv4/IPv6 地址或主机名' }
+    return { valid: true, message: '' }
+  }
+
+  return { valid: false, message: '无效的 IP 地址格式，请输入有效的 IPv4/IPv6 地址或主机名（如 192.168.1.100 或 localhost）' }
+}
+
+function validatePort(value: string): { valid: boolean; message: string } {
+  const trimmed = (value || '').trim()
+  if (!trimmed) return { valid: false, message: '端口号不能为空' }
+  if (!/^\d+$/.test(trimmed)) return { valid: false, message: '端口号必须为数字' }
+  if (trimmed.length > 1 && trimmed.startsWith('0')) return { valid: false, message: '端口号不应有前导零（如 "09090" 应写为 "9090"）' }
+  const portNum = Number(trimmed)
+  if (portNum < 1) return { valid: false, message: '端口号必须大于 0（有效范围：1-65535）' }
+  if (portNum > 65535) return { valid: false, message: '端口号不能超过 65535' }
+  return { valid: true, message: '' }
+}
+
+// 实时校验监听，用户修正后自动清除错误提示
+watch(dialogIp, (nv) => {
+  if (!nv || !nv.trim()) { ipError.value = '' ; return }
+  const r = validateIpAddress(nv)
+  ipError.value = r.valid ? '' : r.message
+})
+watch(dialogPort, (nv) => {
+  if (!nv || !nv.trim()) { portError.value = '' ; return }
+  const r = validatePort(nv)
+  portError.value = r.valid ? '' : r.message
+})
+
 function openConnectDialog() {
-  // 预填当前已保存的地址（首次为默认值 localhost / 9090）
   dialogIp.value = robotStore.ip || 'localhost'
   dialogPort.value = robotStore.port || '9090'
   connectDialogVisible.value = true
 }
 
 function confirmConnect() {
-  // 写回 store 后发起后端连接（逻辑保持不变）
-  robotStore.ip = dialogIp.value?.trim() || 'localhost'
-  robotStore.port = dialogPort.value?.trim() || '9090'
+  // 前端同步校验 IP/端口
+  const ipValidation = validateIpAddress(dialogIp.value || '')
+  if (!ipValidation.valid) {
+    ElMessage.error({ message: `IP 地址无效：${ipValidation.message}`, duration: 3000 })
+    return
+  }
+  const portValidation = validatePort(dialogPort.value || '')
+  if (!portValidation.valid) {
+    ElMessage.error({ message: `端口无效：${portValidation.message}`, duration: 3000 })
+    return
+  }
+
+  // 校验通过，继续原有连接逻辑（保持不变）
+  robotStore.ip = dialogIp.value.trim()
+  robotStore.port = dialogPort.value.trim()
   connectDialogVisible.value = false
 
-  // 记录发起时刻，用于在超时未连上时给出明确失败提示
   const startAt = Date.now()
   robotStore.connect()
 
-  // 非侵入式失败检测：若 6s 内既未 connected 也非 connecting 中，则弹窗告警
   window.setTimeout(() => {
     if (!robotStore.status.connected && !robotStore.connecting) {
       const waited = Math.round((Date.now() - startAt) / 1000)
@@ -207,15 +280,12 @@ function handleReconnect() {
   setTimeout(() => robotStore.connect(), 500)
 }
 
-// ===== 智能跟随（启动前检查前置条件） =====
 async function handleFollow() {
-  // 如果正在跟随中，点击即停止
   if (followActive.value) {
     await stopFollow()
     return
   }
 
-  // 1. 检查连接状态
   if (!robotStore.status.connected) {
     ElMessageBox.alert('请先连接到机器人再开启跟随模式', '未连接', {
       type: 'warning',
@@ -224,7 +294,6 @@ async function handleFollow() {
     return
   }
 
-  // 2. 检查是否已重定位（navStatus 为 idle/空闲 表示定位完成）
   if (robotStore.status.navStatus === 'error') {
     ElMessageBox.alert('机器人定位异常，请先完成重定位再开启跟随模式', '定位异常', {
       type: 'warning',
@@ -233,11 +302,6 @@ async function handleFollow() {
     return
   }
 
-  // 3. 前方障碍物检测提示（基于激光雷达数据，此处做基础占位提示）
-  // TODO: 接入 /scan 话题的实时距离数据，判断前方 0.5m 内是否有障碍物
-  // 目前仅给出安全提示
-
-  // 4. 调用后端启动跟随 → 弹出摄像头画面 → 用户框选/点击目标
   await startFollow()
 }
 </script>
@@ -275,12 +339,10 @@ async function handleFollow() {
     flex-shrink: 0;
     object-fit: contain;
     display: block;
-    /* 图片已处理为透明背景 PNG，无需混合滤镜，直接保留原始黄/红色彩 */
     background: transparent;
   }
 }
 
-// ===== 系统名称（AgileX 风：硬朗无衬线 + 半粗 + 字距） =====
 .logo-text {
   font-size: 17px;
   font-weight: 600;
@@ -294,21 +356,13 @@ async function handleFollow() {
     color: $text-primary;
   }
 
-  // 局部高亮：随主题绑定（暗色红 / 亮色蓝）
   .logo-text-accent {
     color: $theme-primary;
   }
 }
 
-// 🌙 暗色：白字 + 红高亮（白红硬朗工业风）
-html.dark .logo-text .logo-text-main {
-  color: #ffffff;
-}
-
-// ☀️ 亮色：深黑字 + 蓝高亮（黑蓝科技风）
-html.light .logo-text .logo-text-main {
-  color: #1a1a1a;
-}
+html.dark .logo-text .logo-text-main { color: #ffffff; }
+html.light .logo-text .logo-text-main { color: #1a1a1a; }
 
 .header-right {
   display: flex;
@@ -318,8 +372,6 @@ html.light .logo-text .logo-text-main {
   flex-shrink: 0;
 }
 
-
-// 一键跟随按钮（与顶部栏统一扁平风格）
 .follow-btn {
   display: flex;
   align-items: center;
@@ -335,163 +387,29 @@ html.light .logo-text .logo-text-main {
   transition: all $transition;
   white-space: nowrap;
 
-  .el-icon {
-    font-size: 13px;
-  }
-
-  .spin {
-    animation: spin 1s linear infinite;
-  }
-
-  &:hover {
-    border-color: $theme-primary;
-    color: $theme-primary;
-    background: var(--theme-primary-soft);
-  }
-
-  &.active {
-    background: $theme-primary;
-    border-color: $theme-primary;
-    color: #fff;
-
-    &:hover {
-      background: $theme-primary-hover;
-    }
-  }
-
-  &.loading {
-    opacity: 0.7;
-    cursor: wait;
-  }
-
-  &:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
+  .el-icon { font-size: 13px; }
+  .spin { animation: spin 1s linear infinite; }
+  &:hover { border-color: $theme-primary; color: $theme-primary; background: var(--theme-primary-soft); }
+  &.active { background: $theme-primary; border-color: $theme-primary; color: #fff; &:hover { background: $theme-primary-hover; } }
+  &.loading { opacity: 0.7; cursor: wait; }
+  &:disabled { opacity: 0.5; cursor: not-allowed; }
 }
 
-@keyframes spin {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
-}
+@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 
-// 主题切换按钮（无边框圆形 + 悬浮旋转）
-.theme-toggle {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  border: none;
-  border-radius: 50%;
-  cursor: pointer;
-  font-size: 16px;
-  color: $text-secondary;
-  background: transparent;
-  transition: all $transition;
+.theme-toggle { display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: none; border-radius: 50%; cursor: pointer; font-size: 16px; color: $text-secondary; background: transparent; transition: all $transition; .el-icon { font-size: 17px; transition: transform $transition, color $transition; } &:hover { background: var(--accent-blue-soft); color: $theme-primary; .el-icon { transform: rotate(20deg) scale(1.12); } } &:active { transform: scale(0.92); } }
 
-  .el-icon {
-    font-size: 17px;
-    transition: transform $transition, color $transition;
-  }
+.connection-group { display: flex; align-items: center; gap: 8px; padding: 4px 10px; background: var(--bg-card-2); border: 1px solid var(--border-color); border-radius: 6px; }
 
-  &:hover {
-    background: var(--accent-blue-soft);
-    color: $theme-primary;
+.badge { display: flex; align-items: center; gap: 6px; padding: 4px 12px; border: 1px solid $border-color; border-radius: 14px; font-size: 12px; background: var(--bg-card-2); color: $text-muted; transition: all $transition; white-space: nowrap; &.online { color: $accent-green; border-color: rgba($accent-green, 0.4); background: rgba($accent-green, 0.08); } }
 
-    .el-icon {
-      transform: rotate(20deg) scale(1.12);
-    }
-  }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: $text-muted; transition: all $transition; .online & { background: $accent-green; box-shadow: 0 0 6px $accent-green; } }
 
-  &:active {
-    transform: scale(0.92);
-  }
-}
+.inspect-actions { display: flex; align-items: center; gap: 10px; }
 
-// 扁平化连接控制栏（最右侧）
-.connection-group {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 10px;
-  background: var(--bg-card-2);
-  border: 1px solid var(--border-color);
-  border-radius: 6px;
-}
+.inspect-btn { display: flex; align-items: center; gap: 4px; padding: 6px 14px; border: none; border-radius: 4px; cursor: pointer; font-size: 13px; font-weight: 600; color: #fff; transition: background 0.2s; white-space: nowrap; &.start { background: $btn-primary-bg; &:hover { background: $theme-primary-hover; } } &.pause { background: $accent-yellow; &:hover { background: #d4912f; } } }
 
-.badge {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 12px;
-  border: 1px solid $border-color;
-  border-radius: 14px;
-  font-size: 12px;
-  background: var(--bg-card-2);
-  color: $text-muted;
-  transition: all $transition;
-  white-space: nowrap;
-
-  &.online {
-    color: $accent-green;
-    border-color: rgba($accent-green, 0.4);
-    background: rgba($accent-green, 0.08);
-  }
-}
-
-.dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: $text-muted;
-  transition: all $transition;
-
-  .online & {
-    background: $accent-green;
-    box-shadow: 0 0 6px $accent-green;
-  }
-}
-
-.inspect-actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.inspect-btn {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 6px 14px;
-  border: none;
-  border-radius: 4px;
-  cursor: pointer;
-  font-size: 13px;
-  font-weight: 600;
-  color: #fff;
-  transition: background 0.2s;
-  white-space: nowrap;
-
-  &.start {
-    background: $btn-primary-bg;
-    &:hover { background: $theme-primary-hover; }
-  }
-
-  &.pause {
-    background: $accent-yellow;
-    &:hover { background: #d4912f; }
-  }
-}
-
-// ===== 连接配置弹窗 =====
-.connect-form {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  padding: 4px 2px;
-}
+.connect-form { display: flex; flex-direction: column; gap: 16px; padding: 4px 2px; }
 
 .connect-field {
   display: flex;
@@ -503,5 +421,17 @@ html.light .logo-text .logo-text-main {
     font-weight: 500;
     color: var(--text-secondary);
   }
+}
+
+/* 输入错误样式（实时校验） */
+.input-error :deep(.el-input__inner) {
+  box-shadow: 0 0 0 1px var(--el-color-danger) inset;
+}
+.field-error {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--el-color-danger);
+  line-height: 1.4;
 }
 </style>

@@ -3,8 +3,9 @@
     <AppHeader />
     <div class="main-content">
       <LeftToolbar />
-      <MapCanvas v-if="mapStore.activeTool !== 'taskchain'" />
-      <TaskChain v-else />
+      <router-view v-slot="{ Component }">
+        <component :is="Component" />
+      </router-view>
       <RightPanel v-if="mapStore.activeTool !== 'taskchain'" />
     </div>
     <BottomBar />
@@ -16,13 +17,11 @@
 
 <script setup lang="ts">
 import { onErrorCaptured } from 'vue'
-import AppHeader from '@/components/Header.vue'
+import AppHeader from '@/components/AppHeader.vue'
 import LeftToolbar from '@/components/LeftToolbar.vue'
-import MapCanvas from '@/components/MapCanvas.vue'
 import RightPanel from '@/components/RightPanel.vue'
 import BottomBar from '@/components/BottomBar.vue'
 import DataPanel from '@/components/DataPanel.vue'
-import TaskChain from '@/components/TaskChain.vue'
 import FollowCameraPopup from '@/components/FollowCameraPopup.vue'
 import { useMapStore } from '@/stores/map'
 import { useTheme } from '@/composables/useTheme'

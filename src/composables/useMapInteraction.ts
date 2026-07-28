@@ -1,7 +1,6 @@
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { rosApi } from '@/api/ros'
-import * as ROSLIB from 'roslib'
-import { yawToQuaternion } from '@/utils/coordinateConverter'
+import { yawToQuaternion, quaternionToYaw } from '@/utils/coordinateConverter'
 import type { EditorMode } from '@/types'
 
 export function useMapInteraction(
@@ -71,40 +70,7 @@ export function useMapInteraction(
 
   function publishInitialPose(x: number, y: number, orientation: { z: number; w: number }) {
     try {
-      const ros = (rosApi as any).ros
-      if (!ros) {
-        console.error('[MapCanvas] ❌ ROS 实例未初始化 (ros is null)，无法发送初始定位')
-        navStore.addLog('❌ ROS 实例未初始化，无法发送初始定位')
-        return
-      }
-      if (!ros.isConnected) {
-        console.error('[MapCanvas] ❌ ROS 未连接，无法发送初始定位')
-        navStore.addLog('❌ ROS 未连接，无法发送初始定位')
-        return
-      }
-      const topic = new ROSLIB.Topic({
-        ros,
-        name: '/initialpose',
-        messageType: 'geometry_msgs/msg/PoseWithCovarianceStamped',
-      })
-      const msg = {
-        header: { frame_id: 'map', stamp: { sec: 0, nanosec: 0 } },
-        pose: {
-          pose: {
-            position: { x, y, z: 0 },
-            orientation: { x: 0, y: 0, z: orientation.z, w: orientation.w },
-          },
-          covariance: [
-            0.25, 0, 0, 0, 0, 0,
-            0, 0.25, 0, 0, 0, 0,
-            0, 0, 0, 0, 0, 0,
-            0, 0, 0, 0, 0, 0,
-            0, 0, 0, 0, 0, 0,
-            0, 0, 0, 0, 0, 0.06853891945200942,
-          ],
-        },
-      }
-      topic.publish(msg)
+      rosApi.publishInitialPose({ x, y, theta: quaternionToYaw(orientation) })
     } catch (err) {
       console.error('[MapCanvas] publishInitialPose error:', err)
     }

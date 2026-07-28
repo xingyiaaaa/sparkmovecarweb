@@ -40,18 +40,42 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted, defineAsyncComponent, h } from 'vue'
 import { Close } from '@element-plus/icons-vue'
 import { useRobotStore } from '@/stores/robot'
 import { useMapStore } from '@/stores/map'
 import { useNavigationStore } from '@/stores/navigation'
 import { mockLogs } from '@/mock/data'
-import RobotStatusTab from '@/components/data-panel/RobotStatusTab.vue'
-import MapStatusTab from '@/components/data-panel/MapStatusTab.vue'
-import NavigationStatusTab from '@/components/data-panel/NavigationStatusTab.vue'
-import TaskStatusTab from '@/components/data-panel/TaskStatusTab.vue'
-import ConsoleLogPanel from '@/components/data-panel/ConsoleLogPanel.vue'
-import RosTopicTab from '@/components/data-panel/RosTopicTab.vue'
+
+const RobotStatusTab = defineAsyncComponent({
+  loader: () => import('@/components/data-panel/RobotStatusTab.vue'),
+  delay: 80,
+})
+const MapStatusTab = defineAsyncComponent({
+  loader: () => import('@/components/data-panel/MapStatusTab.vue'),
+  delay: 80,
+})
+const NavigationStatusTab = defineAsyncComponent({
+  loader: () => import('@/components/data-panel/NavigationStatusTab.vue'),
+  delay: 100,
+})
+const TaskStatusTab = defineAsyncComponent({
+  loader: () => import('@/components/data-panel/TaskStatusTab.vue'),
+  delay: 100,
+})
+const ConsoleLogPanel = defineAsyncComponent({
+  loader: () => import('@/components/data-panel/ConsoleLogPanel.vue'),
+  delay: 120,
+})
+const RosTopicTab = defineAsyncComponent({
+  loader: () => import('@/components/data-panel/RosTopicTab.vue'),
+  loadingComponent: {
+    render() {
+      return h('div', { style: 'padding: 18px 0; color: #999; text-align: center;' }, '加载 ROS 话题...')
+    },
+  },
+  delay: 150,
+})
 
 const robotStore = useRobotStore()
 const mapStore = useMapStore()
